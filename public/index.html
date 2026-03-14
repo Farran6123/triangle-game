@@ -1,0 +1,453 @@
+
+<!DOCTYPE html>
+<html>
+<head>
+<title>Triangle Swap</title>
+<script src="/socket.io/socket.io.js"></script>
+
+<style>
+
+body{
+font-family:Segoe UI;
+background:radial-gradient(circle at top,#1e2233,#0f111a);
+color:white;
+text-align:center;
+margin:0;
+}
+
+h1{
+margin-top:15px;
+font-weight:600;
+letter-spacing:1px;
+}
+
+#controls{
+backdrop-filter:blur(14px);
+background:rgba(255,255,255,0.05);
+padding:15px;
+border-radius:12px;
+width:700px;
+margin:auto;
+box-shadow:0 8px 30px rgba(0,0,0,0.6);
+}
+
+input{
+padding:8px;
+border:none;
+border-radius:6px;
+margin:5px;
+background:rgba(255,255,255,0.08);
+color:white;
+}
+
+button{
+padding:8px 15px;
+border:none;
+border-radius:6px;
+background:#4e7cff;
+color:white;
+cursor:pointer;
+}
+
+#board{
+margin-top:20px;
+background:rgba(255,255,255,0.05);
+border-radius:15px;
+backdrop-filter:blur(10px);
+box-shadow:0 10px 40px rgba(0,0,0,0.6);
+}
+
+.node{
+fill:#2a2f4a;
+stroke:#6d78ff;
+stroke-width:3;
+}
+
+.valid{
+fill:#34ff9c;
+}
+
+.piece{
+cursor:pointer;
+stroke:rgba(255,255,255,0.3);
+stroke-width:2;
+}
+
+.redPiece{
+fill:url(#redGlass);
+}
+
+.bluePiece{
+fill:url(#blueGlass);
+}
+
+#playerPanel{
+display:flex;
+justify-content:space-between;
+width:700px;
+margin:10px auto;
+}
+
+.playerCard{
+backdrop-filter:blur(12px);
+background:rgba(255,255,255,0.05);
+padding:15px;
+border-radius:12px;
+width:48%;
+box-shadow:0 6px 20px rgba(0,0,0,0.6);
+}
+
+.redCard{
+border-left:6px solid #ff4c4c;
+}
+
+.blueCard{
+border-left:6px solid #4e7cff;
+}
+
+#overlay{
+position:fixed;
+top:0;
+left:0;
+width:100%;
+height:100%;
+background:rgba(0,0,0,0.7);
+display:none;
+justify-content:center;
+align-items:center;
+}
+
+#overlayBox{
+background:#1c1f30;
+padding:40px;
+border-radius:15px;
+box-shadow:0 10px 40px rgba(0,0,0,0.8);
+}
+
+#overlayText{
+font-size:36px;
+margin-bottom:20px;
+}
+
+#turnPopup{
+position:fixed;
+top:40px;
+left:50%;
+transform:translateX(-50%) scale(.9);
+background:#1c1f30;
+color:white;
+padding:10px 25px;
+border-radius:25px;
+font-weight:bold;
+opacity:0;
+transition:.25s;
+box-shadow:0 5px 15px rgba(0,0,0,0.5);
+}
+
+#turnPopup.show{
+opacity:1;
+transform:translateX(-50%) scale(1);
+}
+
+</style>
+</head>
+
+<body>
+
+<h1>Triangle Swap</h1>
+
+<div id="controls">
+
+<input id="nameInput" placeholder="Player Name">
+<input id="roomInput" placeholder="Room Code">
+
+<button onclick="joinRoom()">Join</button>
+<button onclick="toggleSound()">Sound</button>
+
+<p id="playerInfo"></p>
+<p id="turnInfo"></p>
+
+</div>
+
+<div id="playerPanel">
+
+<div class="playerCard redCard">
+<h3>🔴 Red Player</h3>
+<p id="redName">Waiting...</p>
+<p id="redWins">Wins: 0</p>
+</div>
+
+<div class="playerCard blueCard">
+<h3>🔵 Blue Player</h3>
+<p id="blueName">Waiting...</p>
+<p id="blueWins">Wins: 0</p>
+</div>
+
+</div>
+
+<svg id="board" width="650" height="600">
+
+<defs>
+
+<radialGradient id="redGlass">
+<stop offset="0%" stop-color="#ff9c9c"/>
+<stop offset="60%" stop-color="#ff4b4b"/>
+<stop offset="100%" stop-color="#700000"/>
+</radialGradient>
+
+<radialGradient id="blueGlass">
+<stop offset="0%" stop-color="#b3c7ff"/>
+<stop offset="60%" stop-color="#4e7cff"/>
+<stop offset="100%" stop-color="#001c6e"/>
+</radialGradient>
+
+</defs>
+
+</svg>
+
+<div id="overlay">
+<div id="overlayBox">
+<h1 id="overlayText"></h1>
+<button onclick="restartGame()">Restart Game</button>
+</div>
+</div>
+
+<div id="turnPopup"></div>
+
+<script>
+
+const socket=io();
+
+let roomCode="";
+let playerColor="";
+let gameState=null;
+let selectedPiece=null;
+let gameFinished=false;
+
+let soundEnabled=true;
+
+const moveSound=new Audio();
+moveSound.src="https://assets.mixkit.co/active_storage/sfx/2571/2571-preview.mp3";
+
+const nodes=[
+{x:300,y:60},{x:250,y:130},{x:350,y:130},
+{x:300,y:200},
+{x:300,y:270},{x:300,y:340},{x:300,y:410},
+{x:380,y:340},{x:220,y:270},
+{x:250,y:480},{x:350,y:480},
+{x:300,y:550}
+];
+
+const connections=[
+[0,1],[0,2],[1,3],[2,3],
+[3,4],[4,5],[5,6],
+[5,7],
+[4,8],
+[6,9],[6,10],
+[9,11],[10,11]
+];
+
+function joinRoom(){
+
+roomCode=document.getElementById("roomInput").value;
+const name=document.getElementById("nameInput").value;
+
+socket.emit("joinRoom",{roomCode,name});
+
+}
+
+socket.on("playerColor",(color)=>{
+
+playerColor=color;
+document.getElementById("playerInfo").innerText="You are "+color;
+
+});
+
+socket.on("gameState",(state)=>{
+
+gameState=state;
+
+drawBoard();
+updateCards();
+updateTurn();
+checkWin();
+
+});
+
+function drawBoard(){
+
+const svg=document.getElementById("board");
+
+svg.querySelectorAll("line,circle.piece").forEach(e=>e.remove());
+
+connections.forEach(c=>{
+
+const line=document.createElementNS("http://www.w3.org/2000/svg","line");
+
+line.setAttribute("x1",nodes[c[0]].x);
+line.setAttribute("y1",nodes[c[0]].y);
+
+line.setAttribute("x2",nodes[c[1]].x);
+line.setAttribute("y2",nodes[c[1]].y);
+
+line.setAttribute("stroke","#6d78ff");
+line.setAttribute("stroke-width","4");
+
+svg.appendChild(line);
+
+});
+
+nodes.forEach((n,i)=>{
+
+const node=document.createElementNS("http://www.w3.org/2000/svg","circle");
+
+node.setAttribute("cx",n.x);
+node.setAttribute("cy",n.y);
+node.setAttribute("r",14);
+node.setAttribute("class","node");
+
+if(selectedPiece!==null && isValidMove(selectedPiece,i)){
+node.classList.add("valid");
+}
+
+node.onclick=()=>{
+if(selectedPiece!==null && isValidMove(selectedPiece,i)){
+movePiece(i);
+}
+};
+
+svg.appendChild(node);
+
+});
+
+drawPieces("red");
+drawPieces("blue");
+
+}
+
+function drawPieces(color){
+
+gameState.pieces[color].forEach(nodeIndex=>{
+
+const svg=document.getElementById("board");
+
+const piece=document.createElementNS("http://www.w3.org/2000/svg","circle");
+
+piece.setAttribute("cx",nodes[nodeIndex].x);
+piece.setAttribute("cy",nodes[nodeIndex].y);
+piece.setAttribute("r",20);
+
+piece.setAttribute("class","piece "+(color==="red"?"redPiece":"bluePiece"));
+
+piece.onclick=()=>{
+
+if(gameFinished) return;
+if(playerColor!==color) return;
+if(gameState.turn!==playerColor) return;
+
+selectedPiece=nodeIndex;
+drawBoard();
+
+};
+
+svg.appendChild(piece);
+
+});
+
+}
+
+function movePiece(target){
+
+if(gameFinished) return;
+
+socket.emit("move",{roomCode,from:selectedPiece,to:target});
+
+if(soundEnabled){
+moveSound.currentTime=0;
+moveSound.play().catch(()=>{});
+}
+
+selectedPiece=null;
+
+}
+
+function isValidMove(from,to){
+
+return connections.some(c=>
+(c[0]===from && c[1]===to) ||
+(c[1]===from && c[0]===to)
+);
+
+}
+
+function updateTurn(){
+
+document.getElementById("turnInfo").innerText="Turn: "+gameState.turn;
+
+const popup=document.getElementById("turnPopup");
+
+popup.innerText=gameState.turn.toUpperCase()+" TURN";
+
+popup.classList.add("show");
+
+setTimeout(()=>popup.classList.remove("show"),1200);
+
+}
+
+function updateCards(){
+
+gameState.players.forEach(p=>{
+
+if(p.color==="red"){
+redName.innerText=p.name;
+redWins.innerText="Wins: "+p.wins;
+}
+
+if(p.color==="blue"){
+blueName.innerText=p.name;
+blueWins.innerText="Wins: "+p.wins;
+}
+
+});
+
+}
+
+function checkWin(){
+
+const redTargets=[9,10,11];
+const blueTargets=[0,1,2];
+
+const overlay=document.getElementById("overlay");
+const text=document.getElementById("overlayText");
+
+if(redTargets.every(n=>gameState.pieces.red.includes(n))){
+gameFinished=true;
+text.innerText="🔴 RED WINS!";
+overlay.style.display="flex";
+}
+
+if(blueTargets.every(n=>gameState.pieces.blue.includes(n))){
+gameFinished=true;
+text.innerText="🔵 BLUE WINS!";
+overlay.style.display="flex";
+}
+
+}
+
+function restartGame(){
+
+socket.emit("restart",{roomCode});
+
+gameFinished=false;
+overlay.style.display="none";
+
+}
+
+function toggleSound(){
+soundEnabled=!soundEnabled;
+}
+
+</script>
+
+</body>
+</html>
